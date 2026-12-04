@@ -1,0 +1,7 @@
+{"role":"user","content":"Summarise the repository layout."}
+{"role": "assistant", "content": "Listing the top level now."
+["role","tool"]
+{"role":"tool","tool_name":"shell","tool_input":{"command":"ls"},"tool_result":"README.md\npyproject.toml\nsrc/\ntests/"}
+
+this line is not json at all
+{"role":"assistant","content":"The project uses a src/ layout with tests beside it."}

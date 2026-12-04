@@ -1,0 +1,8 @@
+{"role": "user", "content": "A customer reports that two stacked 10% coupons take 20% off a basket instead of 19%. Find the bug in src/shop/discount.py and fix it.", "timestamp": "2026-02-11T14:30:00Z", "tokens": 41}
+{"role": "assistant", "content": "I'll reproduce the failure with the discount tests before changing anything.", "timestamp": "2026-02-11T14:30:05Z", "tokens": 52}
+{"role": "tool", "tool_name": "shell", "tool_input": {"command": "pytest -q tests/test_discount.py"}, "tool_result": "1 failed, 7 passed in 0.52s\nE       assert 18.0 == 17.1", "timestamp": "2026-02-11T14:30:14Z"}
+{"role": "tool", "tool_name": "read_file", "tool_input": {"path": "src/shop/discount.py"}, "tool_result": "def apply_coupons(total, coupons):\n    discount = sum(coupon.rate for coupon in coupons)\n    return round(total * (1 - discount), 2)", "timestamp": "2026-02-11T14:30:18Z"}
+{"role": "assistant", "content": "The rates are summed instead of compounded: two 10% coupons take 20% off rather than 19%. I'll apply them one at a time.", "timestamp": "2026-02-11T14:30:26Z", "tokens": 77}
+{"role": "tool", "tool_name": "write_file", "tool_input": {"path": "src/shop/discount.py", "lines": 5}, "tool_result": "wrote 5 lines to src/shop/discount.py", "timestamp": "2026-02-11T14:30:31Z"}
+{"role": "tool", "tool_name": "shell", "tool_input": {"command": "pytest -q tests/test_discount.py"}, "tool_result": "8 passed in 0.49s", "timestamp": "2026-02-11T14:30:40Z"}
+{"role": "assistant", "content": "Fixed: the coupons now compound, and all 8 discount tests pass.", "timestamp": "2026-02-11T14:30:44Z", "tokens": 39}

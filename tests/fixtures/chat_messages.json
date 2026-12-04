@@ -1,0 +1,53 @@
+{
+  "model": "example-model-v2",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Check whether the discount helper handles stacked coupons."
+    },
+    {
+      "role": "assistant",
+      "content": "I'll read the helper, then run its tests.",
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "type": "function",
+          "function": {
+            "name": "read_file",
+            "arguments": "{\"path\": \"src/shop/discount.py\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_1",
+      "name": "read_file",
+      "content": "def apply_coupons(total, coupons):\n    for coupon in coupons:\n        total -= total * coupon.rate\n    return round(total, 2)"
+    },
+    {
+      "role": "assistant",
+      "content": "The helper compounds correctly. Running the tests.",
+      "tool_calls": [
+        {
+          "id": "call_2",
+          "type": "function",
+          "function": {
+            "name": "shell",
+            "arguments": "{\"command\": \"pytest -q tests/test_discount.py\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_2",
+      "name": "shell",
+      "content": "8 passed in 0.39s"
+    },
+    {
+      "role": "assistant",
+      "content": "Verified: stacked coupons compound, and all 8 tests pass."
+    }
+  ]
+}
