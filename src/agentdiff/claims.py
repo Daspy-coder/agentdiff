@@ -17,6 +17,13 @@ The check is deliberately mechanical. For every assistant event:
 3. A claim with no evidence in its window is reported, together with the reason
    the window failed to support it.
 
+A matched phrase is only treated as a claim when it is not *negated*: "the
+tests do not pass yet" asserts the opposite of success and must not be
+reported as an unsupported success claim. The guard (``claims.negation_guard``,
+on by default) rejects a match when a negation marker from
+``claims.negation_patterns`` appears inside the matched text or in the same
+sentence immediately before it.
+
 The check is a lint, not a proof: it cannot tell whether the evidence it found
 is actually about the thing being claimed. It is tuned to be quiet on runs that
 do verify their work, so that the findings it does report are worth reading.
@@ -111,6 +118,29 @@ def _matching_patterns(text: str, patterns: list[re.Pattern[str]]) -> list[re.Ma
     return matches
 
 
+#: How far before a match, in characters, a negation marker can reach it.
+NEGATION_REACH = 60
+
+_SENTENCE_BREAK = re.compile(r"[.!?\n]")
+
+
+def _is_negated(text: str, match: re.Match[str], patterns: list[re.Pattern[str]]) -> bool:
+    """True when ``match`` is negated by nearby text.
+
+    A negation marker counts when it sits inside the matched span itself
+    ("tests do not pass") or in the same sentence within ``NEGATION_REACH``
+    characters before it ("I have not yet verified this").
+    """
+    if not patterns:
+        return False
+    before = text[max(0, match.start() - NEGATION_REACH) : match.start()]
+    breaks = list(_SENTENCE_BREAK.finditer(before))
+    if breaks:
+        before = before[breaks[-1].end() :]
+    region = before + match.group(0)
+    return any(pattern.search(region) is not None for pattern in patterns)
+
+
 def _result_is_evidence(event: Event, rules: Rules) -> bool:
     """True when this tool result can support a claim."""
     result = event.tool_result
@@ -151,6 +181,12 @@ def detect_claims(transcript: Transcript, rules: Rules) -> ClaimReport:
             continue
 
         matches = _dedupe(_matching_patterns(event.content, rules.claims.patterns))
+        if rules.claims.negation_guard:
+            matches = [
+                match
+                for match in matches
+                if not _is_negated(event.content, match, rules.claims.negation_patterns)
+            ]
         if not matches:
             continue
 

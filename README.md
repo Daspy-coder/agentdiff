@@ -195,8 +195,10 @@ Counts per tool side by side, with tools used by only one run called out.
 
 ### Divergence point
 
-The two event streams are walked in lockstep. The events at index *i* differ
-**materially** when any of these holds, checked in order:
+The two event streams are first aligned on their shape -- the sequence of
+`(role, tool_name)` signatures -- so one extra event in one run does not shift every
+later comparison off by one. Aligned pairs differ **materially** when any of these
+holds, checked in order:
 
 | reason | condition |
 |---|---|
@@ -205,10 +207,15 @@ The two event streams are walked in lockstep. The events at index *i* differ
 | `tool_input` | Same tool, different arguments. Key order is normalised away. Disable with `compare_tool_input = false`. |
 | `text_similarity` | Both carry text and `difflib.SequenceMatcher` scores their whitespace-normalised content below the threshold. |
 | `content_presence` | One event carries text and the other does not. |
+| `extra_events` | One run carries events mid-stream that the other has no counterpart for. |
 | `length` | The streams agree up to the end of the shorter run. |
 
-The first index satisfying one of these is the divergence point; runs satisfying none,
-and of equal length, are identical. The threshold defaults to `0.6` and moves with
+The first alignment entry satisfying one of these is the divergence point; runs
+satisfying none, and of equal length, are identical. Because the streams are aligned
+rather than walked in lockstep, the report also says whether they **re-align** after the
+divergence (`realigned`, `aligned_after`): a run that inserts one extra read and then
+proceeds identically is reported as exactly that, not as divergent from the insertion
+onward. The threshold defaults to `0.6` and moves with
 `--threshold` or the `divergence.threshold` rule. Raise it to catch paraphrases, lower it
 to ignore wording and compare only the shape of the run.
 
@@ -217,7 +224,9 @@ to ignore wording and compare only the shape of the run.
 The check that is worth the tool's existence. For every assistant message:
 
 1. Match its text against `claims.patterns`. A match is a *claim* -- an assertion that
-   something was verified.
+   something was verified. A negated match ("the tests do not pass yet") is not a claim:
+   the guard (`claims.negation_guard`, on by default) drops a match when a marker from
+   `claims.negation_patterns` appears inside it or in the same sentence just before it.
 2. Look back over the `claims.lookback` events immediately before it for *evidence*: a
    tool event with a non-empty `tool_result` that does not match `errors.patterns` or
    `claims.support.reject_patterns`, and that matches one of
@@ -365,7 +374,10 @@ $ agentdiff compare examples/run-baseline.jsonl examples/run-candidate.jsonl --f
     "similarity": null,
     "excerpt_a": "{\"path\": \"src/shop/discount.py\"}",
     "excerpt_b": "{\"path\": \"src/shop\", \"pattern\": \"rate\"}",
-    "compared_events": 4
+    "compared_events": 4,
+    "index_b": 3,
+    "realigned": true,
+    "aligned_after": 3
   },
   "tool_diff": {
     "only_a": [

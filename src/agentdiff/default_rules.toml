@@ -35,6 +35,21 @@ patterns = [
   "\\beverything (?:is )?working\\b",
 ]
 
+# When true (the default), a matched claim is dropped if a negation marker
+# appears inside the matched text or in the same sentence just before it, so
+# "the tests do not pass yet" is not reported as a claim that they do.
+negation_guard = true
+negation_patterns = [
+  "\\bnot\\b",
+  "n't\\b",
+  "\\bnever\\b",
+  "\\bcannot\\b",
+  "\\bfail(?:s|ed|ing)?\\b",
+  "\\byet to\\b",
+  "\\bunable to\\b",
+  "\\bstill (?:failing|broken|red)\\b",
+]
+
 [claims.support]
 # When true (the default), a tool result only counts as evidence for a claim
 # if it also matches one of evidence_patterns -- that is, if it looks like the

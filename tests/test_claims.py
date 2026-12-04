@@ -176,3 +176,58 @@ def test_findings_serialise_with_their_reason(fixtures: Path, rules: Rules) -> N
     assert payload["unsupported"] == len(payload["findings"])
     assert all(finding["reason"] for finding in payload["findings"])
     assert all(finding["pattern"] for finding in payload["findings"])
+
+
+def test_a_negated_claim_is_not_a_claim(
+    make_transcript: Callable[..., Transcript], rules: Rules
+) -> None:
+    """'the tests do not pass' asserts failure, not success."""
+    transcript = make_transcript(
+        [{"role": "assistant", "content": "Right now the tests do not pass on main."}]
+    )
+
+    report = detect_claims(transcript, rules)
+
+    assert report.findings == []
+    assert report.claims_checked == 0
+
+
+def test_negation_just_before_the_match_counts(
+    make_transcript: Callable[..., Transcript], rules: Rules
+) -> None:
+    transcript = make_transcript(
+        [{"role": "assistant", "content": "I have not yet verified the change."}]
+    )
+
+    report = detect_claims(transcript, rules)
+
+    assert report.findings == []
+    assert report.claims_checked == 0
+
+
+def test_negation_in_an_earlier_sentence_does_not_suppress_a_claim(
+    make_transcript: Callable[..., Transcript], rules: Rules
+) -> None:
+    transcript = make_transcript(
+        [{"role": "assistant", "content": "The old approach did not work. All tests pass."}]
+    )
+
+    report = detect_claims(transcript, rules)
+
+    assert report.claims_checked >= 1
+    assert report.unsupported >= 1
+
+
+def test_negation_guard_can_be_switched_off(
+    make_transcript: Callable[..., Transcript], tmp_path: Path
+) -> None:
+    rules_file = tmp_path / "rules.toml"
+    rules_file.write_text("[claims]\nnegation_guard = false\n", encoding="utf-8")
+    loose = load_rules(rules_file)
+    transcript = make_transcript(
+        [{"role": "assistant", "content": "Right now the tests do not pass on main."}]
+    )
+
+    report = detect_claims(transcript, loose)
+
+    assert report.claims_checked >= 1
