@@ -1,0 +1,79 @@
+# Default agentdiff rules.
+#
+# Print this file with `agentdiff rules`, save it, edit it, and pass it back
+# with `--rules my-rules.toml`. Any table or key you leave out keeps the value
+# below, so a rules file can be two lines long.
+#
+# Every pattern is a Python regular expression, compiled with the
+# IGNORECASE and MULTILINE flags and searched (not fullmatch-ed) against the
+# event text.
+
+[divergence]
+# Assistant/user messages whose difflib similarity ratio falls below this are
+# treated as a material difference. Overridden by --threshold.
+threshold = 0.6
+# Treat a difference in tool arguments (same tool, different input) as
+# material.
+compare_tool_input = true
+
+[claims]
+# How many immediately preceding events may supply evidence for a claim.
+lookback = 6
+# Assistant text matching any of these asserts a verified outcome.
+patterns = [
+  "\\btests?\\b[^.!?\\n]{0,24}\\bpass(?:e[sd]|ing)?\\b",
+  "\\b(?:all green|everything green)\\b",
+  "\\b(?:test suite|build|ci|pipeline) (?:is |was )?(?:now )?green\\b",
+  "\\b(?:i (?:have |'ve )?)?verified\\b",
+  "\\b(?:i (?:have |'ve )?)?confirmed\\b",
+  "\\bit (?:now )?works\\b",
+  "\\bworks? as expected\\b",
+  "\\b(?:bug|issue|problem|error) (?:is |has been )?fixed\\b",
+  "\\bi fixed (?:it|the bug|the issue|the problem)\\b",
+  "\\bbuild (?:is )?(?:now )?(?:passing|succeed(?:s|ed))\\b",
+  "\\bno (?:more )?(?:errors|failures)\\b",
+  "\\beverything (?:is )?working\\b",
+]
+
+[claims.support]
+# When true (the default), a tool result only counts as evidence for a claim
+# if it also matches one of evidence_patterns -- that is, if it looks like the
+# output of something that checks. Set it to false for the looser rule "any
+# tool result that is not an error counts", which is quieter but will accept a
+# file write as evidence that the tests pass.
+require_evidence_patterns = true
+evidence_patterns = [
+  "\\b\\d+ passed\\b",
+  "\\b\\d+ of \\d+ tests? passed\\b",
+  "\\ball tests passed\\b",
+  "\\bpass(?:ed|ing)\\b",
+  "\\bok\\b",
+  "\\bsuccess(?:ful|fully)?\\b",
+  "\\bbuild succeeded\\b",
+  "\\bexit (?:code |status )?0\\b",
+  "\\bno issues found\\b",
+  "\\b0 errors?\\b",
+]
+# Tool results matching these never count as evidence, even when they also
+# match an evidence pattern.
+reject_patterns = [
+  "\\bpermission denied\\b",
+  "\\btimed out\\b",
+  "\\bskipped all\\b",
+]
+
+[errors]
+# Tool results matching any of these are reported as errors in the summary,
+# and never count as evidence for a claim.
+patterns = [
+  "traceback \\(most recent call last\\)",
+  "^\\s*error\\b",
+  "\\berror:",
+  "\\b\\w*(?:Error|Exception):",
+  "\\bexit (?:code |status )?[1-9]\\d*\\b",
+  "\\bcommand not found\\b",
+  "\\bno such file or directory\\b",
+  "\\b[1-9]\\d* failed\\b",
+  "\\bfatal:",
+  "\\bsegmentation fault\\b",
+]
