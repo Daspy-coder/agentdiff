@@ -1,0 +1,5 @@
+{"role": "user", "content": "A customer reports that two stacked 10% coupons take 20% off instead of 19%. Find and fix the bug in src/shop/discount.py.", "timestamp": "2026-02-11T10:00:00Z", "tokens": 38}
+{"role": "assistant", "content": "I'll reproduce the failure with the test suite before changing anything.", "timestamp": "2026-02-11T10:00:04Z", "tokens": 48}
+{"role": "tool", "tool_name": "shell", "tool_input": {"command": "pytest -q tests/test_discount.py"}, "tool_result": "1 failed, 7 passed in 0.52s\nE       assert 18.0 == 17.1", "timestamp": "2026-02-11T10:00:11Z"}
+{"role": "tool", "tool_name": "read_file", "tool_input": {"path": "src/shop/discount.py"}, "tool_result": "def apply_coupons(total, coupons):\n    discount = sum(c.rate for c in coupons)\n    return round(total * (1 - discount), 2)", "timestamp": "2026-02-11T10:00:15Z"}
+{"role": "assistant", "content": "The coupon rates are summed rather than compounded, so the second coupon is applied to the original price.", "timestamp": "2026-02-11T10:00:21Z", "tokens": 62}
