@@ -193,6 +193,46 @@ def test_missing_transcript_exits_two(runner: CliRunner, tmp_path: Path) -> None
     assert "no such transcript" in _output(result)
 
 
+def test_wholly_unparseable_transcript_exits_two(runner: CliRunner, tmp_path: Path) -> None:
+    """A file where nothing parsed is bad input, not an empty run.
+
+    Without this, a CI gate reading a corrupt transcript sees an all-zero
+    report and passes.
+    """
+    bad = tmp_path / "corrupt.jsonl"
+    bad.write_text("not json at all\nstill not json\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["summarize", str(bad)])
+
+    assert result.exit_code == EXIT_BAD_INPUT
+    assert "no usable records" in _output(result)
+
+
+def test_partly_unparseable_transcript_still_loads(runner: CliRunner, tmp_path: Path) -> None:
+    """One bad line among good ones is skipped and reported, not fatal."""
+    mixed = tmp_path / "mixed.jsonl"
+    mixed.write_text(
+        '{"role": "user", "content": "fix the bug"}\n'
+        "not json at all\n"
+        '{"role": "assistant", "content": "done"}\n',
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(app, ["summarize", str(mixed)])
+
+    assert result.exit_code == EXIT_OK
+
+
+def test_empty_transcript_is_not_bad_input(runner: CliRunner, tmp_path: Path) -> None:
+    """An empty file parsed cleanly to nothing; that is a real empty run."""
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text("", encoding="utf-8")
+
+    result = runner.invoke(app, ["summarize", str(empty)])
+
+    assert result.exit_code == EXIT_OK
+
+
 def test_unknown_format_exits_two(runner: CliRunner, fixtures: Path) -> None:
     result = runner.invoke(
         app, ["summarize", str(fixtures / "identical_a.jsonl"), "--format", "yaml"]

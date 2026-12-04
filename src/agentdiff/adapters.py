@@ -453,8 +453,13 @@ def load_transcript(
         adapter: Force a specific adapter instead of auto-detecting.
 
     Raises:
-        TranscriptError: The file is missing, unreadable, or the named adapter
-            does not exist.
+        TranscriptError: The file is missing, unreadable, the named adapter
+            does not exist, or nothing in the file could be parsed.
+
+    A file with some malformed records still loads: the bad ones are skipped
+    and reported as warnings. A file where *nothing* parsed is treated as bad
+    input instead, so a caller never receives an all-zero report that is
+    indistinguishable from an empty run.
     """
     file_path = Path(path)
     try:
@@ -466,7 +471,11 @@ def load_transcript(
     except UnicodeDecodeError as exc:
         raise TranscriptError(f"{file_path} is not valid UTF-8 text: {exc}") from exc
 
-    return parse_transcript(text, name=name or file_path.name, adapter=adapter)
+    transcript = parse_transcript(text, name=name or file_path.name, adapter=adapter)
+    if not transcript.events and transcript.warnings:
+        detail = "; ".join(transcript.warnings[:3])
+        raise TranscriptError(f"no usable records in {file_path}: {detail}")
+    return transcript
 
 
 def parse_transcript(

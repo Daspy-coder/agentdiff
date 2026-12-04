@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from agentdiff.models import Event, Transcript
+from agentdiff.models import Transcript
 from agentdiff.rules import Rules
 
 EXCERPT_LENGTH = 160
@@ -104,13 +104,6 @@ def find_error_pattern(text: str, patterns: list[re.Pattern[str]]) -> re.Pattern
         if pattern.search(text):
             return pattern
     return None
-
-
-def is_error_result(event: Event, rules: Rules) -> bool:
-    """True when the event's tool result looks like a failure."""
-    if not event.tool_result:
-        return False
-    return find_error_pattern(event.tool_result, rules.error_patterns) is not None
 
 
 def summarise(transcript: Transcript, rules: Rules) -> RunSummary:

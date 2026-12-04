@@ -511,6 +511,21 @@ error: no such transcript: missing.jsonl
 2
 ```
 
+### Malformed records
+
+Parsing is deliberately tolerant of a partly damaged transcript, but not of a
+useless one. A file with some unreadable records still loads: the bad ones are
+skipped and counted under `parse warnings`, so a truncated log is still worth
+reading. A file where *nothing* parsed exits `2` instead, because an all-zero
+report is indistinguishable from a clean empty run, and a CI gate reading a
+corrupt transcript would otherwise pass.
+
+```console
+$ printf 'not json at all\n' > corrupt.jsonl; agentdiff summarize corrupt.jsonl; echo $?
+error: no usable records in corrupt.jsonl: skipped line 1: invalid JSON (Expecting value)
+2
+```
+
 In a workflow step:
 
 ```yaml
