@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import tomllib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -42,6 +42,8 @@ class ClaimRules:
     lookback: int = 6
     patterns: list[re.Pattern[str]] = field(default_factory=list)
     support: SupportRules = field(default_factory=SupportRules)
+    negation_guard: bool = True
+    negation_patterns: list[re.Pattern[str]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -85,11 +87,7 @@ class Rules:
             raise RulesError(f"lookback must be zero or greater, got {lookback}")
         return Rules(
             divergence=self.divergence,
-            claims=ClaimRules(
-                lookback=lookback,
-                patterns=self.claims.patterns,
-                support=self.claims.support,
-            ),
+            claims=replace(self.claims, lookback=lookback),
             error_patterns=self.error_patterns,
             source=self.source,
         )
@@ -162,6 +160,8 @@ def _build(data: Mapping[str, Any], *, source: str) -> Rules:
         claims=ClaimRules(
             lookback=lookback,
             patterns=_patterns(claims_table, "claims.patterns"),
+            negation_guard=_bool(claims_table, "claims.negation_guard", default=True),
+            negation_patterns=_patterns(claims_table, "claims.negation_patterns"),
             support=SupportRules(
                 require_evidence_patterns=_bool(
                     support_table, "claims.support.require_evidence_patterns", default=True

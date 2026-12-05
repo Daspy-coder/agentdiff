@@ -1,8 +1,11 @@
 """Tool-usage diff and divergence-point detection.
 
 "Material difference" is defined precisely, because a loose definition makes
-the whole report untrustworthy. Walking the two event streams in lockstep, the
-events at index *i* differ materially when any of the following holds:
+the whole report untrustworthy. The two event streams are first *aligned* on
+their shape -- the sequence of ``(role, tool_name)`` signatures -- so that one
+extra event in one run does not shift every later comparison off by one.
+Aligned pairs are then compared in order, and a pair differs materially when
+any of the following holds:
 
 ``role``
     The two events have different roles (one run spoke where the other called
@@ -17,11 +20,17 @@ events at index *i* differ materially when any of the following holds:
     whitespace-normalised content below ``divergence.threshold``.
 ``content_presence``
     One event carries text and the other does not.
+``extra_events``
+    One run carries events mid-stream that the other has no counterpart for.
 ``length``
-    The streams agree up to the end of the shorter run, which stopped early.
+    The streams agree to the end of the shorter run, which stopped early.
 
-The first index that satisfies one of these is the divergence point. Runs that
-satisfy none of them, and are the same length, are reported as identical.
+The first alignment entry that satisfies one of these is the divergence point.
+Because the streams are aligned rather than walked in lockstep, the report can
+also say whether the runs *re-align* after the divergence (``realigned``,
+``aligned_after``): a run that inserts one extra read and then proceeds
+identically is reported as exactly that, not as divergent from the insertion
+onward. Runs with no material difference anywhere are reported as identical.
 """
 
 from __future__ import annotations
@@ -40,6 +49,7 @@ DivergenceReason = Literal[
     "tool_input",
     "text_similarity",
     "content_presence",
+    "extra_events",
     "length",
 ]
 
@@ -69,7 +79,18 @@ class ToolDiff:
 
 @dataclass(slots=True)
 class Divergence:
-    """Where and why two runs first differ materially."""
+    """Where and why two runs first differ materially.
+
+    ``index`` is the position in run A's event stream (for an ``extra_events``
+    divergence where only run B has the extra events, it is the position in A
+    at which B's extras were inserted). ``index_b`` carries run B's position
+    when the two no longer agree, which alignment makes possible.
+
+    ``realigned`` and ``aligned_after`` describe what happens *after* the
+    divergence: whether the two streams fall back into step on their
+    ``(role, tool_name)`` shape, and for how many events. A high
+    ``aligned_after`` means the divergence was a local detour, not a fork.
+    """
 
     index: int | None
     reason: DivergenceReason | None = None
@@ -78,6 +99,9 @@ class Divergence:
     excerpt_a: str = ""
     excerpt_b: str = ""
     compared_events: int = 0
+    index_b: int | None = None
+    realigned: bool = False
+    aligned_after: int = 0
 
     @property
     def identical(self) -> bool:
@@ -88,12 +112,15 @@ class Divergence:
         return {
             "identical": self.identical,
             "index": self.index,
+            "index_b": self.index_b,
             "reason": self.reason,
             "detail": self.detail,
             "similarity": self.similarity,
             "excerpt_a": self.excerpt_a,
             "excerpt_b": self.excerpt_b,
             "compared_events": self.compared_events,
+            "realigned": self.realigned,
+            "aligned_after": self.aligned_after,
         }
 
 
@@ -202,6 +229,52 @@ def _compare_pair(
     return None
 
 
+def _signature(event: Event) -> tuple[str, str]:
+    """The shape of an event for alignment purposes."""
+    return (event.role, event.tool_name or "")
+
+
+def _gap_divergence(
+    opcode: tuple[str, int, int, int, int],
+    events_a: list[Event],
+    events_b: list[Event],
+    *,
+    is_tail: bool,
+    pairs_before: int,
+) -> Divergence:
+    """Build the divergence for a block of events only one run has."""
+    tag, a_start, a_end, b_start, b_end = opcode
+    if tag == "delete":
+        which, extras, at = "A", events_a[a_start:a_end], a_start
+    else:
+        which, extras, at = "B", events_b[b_start:b_end], b_start
+    first = extras[0]
+    shown = excerpt(first.content or first.tool_result or "")
+
+    if is_tail:
+        detail = (
+            f"runs agree for {pairs_before} event(s); run {which} continues with "
+            f"{len(extras)} more event(s)"
+        )
+        reason: DivergenceReason = "length"
+    else:
+        detail = (
+            f"run {which} has {len(extras)} event(s) starting at its index {at} "
+            f"with no counterpart in the other run"
+        )
+        reason = "extra_events"
+
+    return Divergence(
+        index=a_start,
+        index_b=b_start,
+        reason=reason,
+        detail=detail,
+        excerpt_a=shown if which == "A" else "",
+        excerpt_b=shown if which == "B" else "",
+        compared_events=pairs_before,
+    )
+
+
 def find_divergence(
     events_a: list[Event],
     events_b: list[Event],
@@ -209,7 +282,13 @@ def find_divergence(
     threshold: float,
     compare_tool_input: bool = True,
 ) -> Divergence:
-    """Find the first index at which the two runs differ materially.
+    """Find the first place at which the two runs differ materially.
+
+    The streams are aligned on their ``(role, tool_name)`` shape with
+    :class:`difflib.SequenceMatcher` before anything is compared, so one extra
+    event in one run shifts nothing: the runs are judged pair by aligned pair,
+    gaps are reported as ``extra_events`` (or ``length`` at the tail), and the
+    report says whether the streams re-align after the first difference.
 
     Args:
         events_a: Events of the first run.
@@ -222,35 +301,70 @@ def find_divergence(
         A :class:`Divergence`. ``index`` is ``None`` when the runs match all
         the way through and have the same length.
     """
-    overlap = min(len(events_a), len(events_b))
+    sigs_a = [_signature(event) for event in events_a]
+    sigs_b = [_signature(event) for event in events_b]
+    opcodes = SequenceMatcher(a=sigs_a, b=sigs_b, autojunk=False).get_opcodes()
 
-    for position in range(overlap):
-        found = _compare_pair(
-            events_a[position],
-            events_b[position],
-            threshold=threshold,
-            compare_tool_input=compare_tool_input,
-        )
+    found: Divergence | None = None
+    pairs_compared = 0
+    aligned_after = 0
+
+    for opcode_index, opcode in enumerate(opcodes):
+        tag, a_start, a_end, b_start, _b_end = opcode
+
+        if tag == "equal":
+            if found is not None:
+                aligned_after += a_end - a_start
+                continue
+            for offset in range(a_end - a_start):
+                candidate = _compare_pair(
+                    events_a[a_start + offset],
+                    events_b[b_start + offset],
+                    threshold=threshold,
+                    compare_tool_input=compare_tool_input,
+                )
+                if candidate is not None:
+                    candidate.index_b = events_b[b_start + offset].index
+                    candidate.compared_events = pairs_compared + offset + 1
+                    found = candidate
+                    aligned_after = a_end - (a_start + offset) - 1
+                    break
+                pairs_compared += 1
+            continue
+
         if found is not None:
-            found.compared_events = position + 1
-            return found
+            continue
 
-    if len(events_a) != len(events_b):
-        longer, which = (events_a, "A") if len(events_a) > len(events_b) else (events_b, "B")
-        extra = longer[overlap]
-        detail = (
-            f"runs agree for {overlap} event(s); run {which} continues with "
-            f"{len(longer) - overlap} more event(s)"
+        if tag == "replace":
+            candidate = _compare_pair(
+                events_a[a_start],
+                events_b[b_start],
+                threshold=threshold,
+                compare_tool_input=compare_tool_input,
+            )
+            if candidate is None:  # pragma: no cover - unequal signatures always compare unequal
+                continue
+            candidate.index_b = events_b[b_start].index
+            candidate.compared_events = pairs_compared + 1
+            found = candidate
+            continue
+
+        # "delete" or "insert": events only one run has.
+        found = _gap_divergence(
+            opcode,
+            events_a,
+            events_b,
+            is_tail=opcode_index == len(opcodes) - 1,
+            pairs_before=pairs_compared,
         )
+
+    if found is None:
         return Divergence(
-            index=overlap,
-            reason="length",
-            detail=detail,
-            excerpt_a=excerpt(extra.content or extra.tool_result or "") if which == "A" else "",
-            excerpt_b=excerpt(extra.content or extra.tool_result or "") if which == "B" else "",
-            compared_events=overlap,
+            index=None,
+            detail="runs are identical under the current threshold",
+            compared_events=pairs_compared,
         )
 
-    return Divergence(
-        index=None, detail="runs are identical under the current threshold", compared_events=overlap
-    )
+    found.realigned = aligned_after > 0
+    found.aligned_after = aligned_after
+    return found

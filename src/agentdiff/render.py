@@ -124,6 +124,11 @@ def _divergence_panel(divergence: Divergence, name_a: str, name_b: str) -> Panel
     body.append(f"{divergence.excerpt_a or '<nothing>'}\n")
     body.append(f"{name_b}: ", style="magenta")
     body.append(f"{divergence.excerpt_b or '<nothing>'}")
+    if divergence.realigned:
+        body.append(
+            f"\n\nthe runs re-align afterward for {divergence.aligned_after} event(s)",
+            style="green",
+        )
     return Panel(body, title="Divergence", title_align="left", border_style="yellow")
 
 
@@ -307,6 +312,13 @@ def comparison_markdown(report: ComparisonReport) -> str:
                 f"- **{name_b}**: {report.divergence.excerpt_b or '_nothing_'}",
             ]
         )
+        if report.divergence.realigned:
+            lines.extend(
+                [
+                    "",
+                    f"The runs re-align afterward for {report.divergence.aligned_after} event(s).",
+                ]
+            )
 
     lines.extend(["", "## Claims", ""])
     for claim_report in claims:

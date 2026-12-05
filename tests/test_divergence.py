@@ -169,3 +169,93 @@ def test_two_empty_runs_are_identical(fixtures: Path, rules: Rules) -> None:
 
     assert report.divergence.identical is True
     assert report.divergence.compared_events == 0
+
+
+def test_an_extra_event_midstream_does_not_shift_the_comparison(
+    make_transcript: Callable[..., Transcript],
+) -> None:
+    """One inserted read must be reported as the difference, not everything after it."""
+    shared_tail = [
+        {"role": "tool", "tool_name": "shell", "tool_input": {"cmd": "pytest"}},
+        {"role": "assistant", "content": "the suite is green"},
+    ]
+    a = make_transcript(
+        [
+            {"role": "user", "content": "fix the bug"},
+            {"role": "assistant", "content": "looking at the code"},
+            *shared_tail,
+        ]
+    )
+    b = make_transcript(
+        [
+            {"role": "user", "content": "fix the bug"},
+            {"role": "assistant", "content": "looking at the code"},
+            {"role": "tool", "tool_name": "read_file", "tool_input": {"path": "a.py"}},
+            *shared_tail,
+        ]
+    )
+
+    divergence = find_divergence(a.events, b.events, threshold=0.6)
+
+    assert divergence.reason == "extra_events"
+    assert divergence.index == 2
+    assert divergence.index_b == 2
+    assert "run B has 1 event(s)" in divergence.detail
+    assert divergence.realigned is True
+    assert divergence.aligned_after == 2
+    assert divergence.compared_events == 2
+
+
+def test_runs_realign_after_a_tool_swap(
+    make_transcript: Callable[..., Transcript],
+) -> None:
+    shell = {"role": "tool", "tool_name": "shell", "tool_input": {"cmd": "pytest"}}
+    a = make_transcript([{"role": "tool", "tool_name": "read_file", "tool_input": {}}, shell])
+    b = make_transcript([{"role": "tool", "tool_name": "grep", "tool_input": {}}, shell])
+
+    divergence = find_divergence(a.events, b.events, threshold=0.6)
+
+    assert divergence.reason == "tool_name"
+    assert divergence.index == 0
+    assert divergence.realigned is True
+    assert divergence.aligned_after == 1
+
+
+def test_a_true_fork_reports_no_realignment(
+    make_transcript: Callable[..., Transcript],
+) -> None:
+    a = make_transcript(
+        [
+            {"role": "user", "content": "go"},
+            {"role": "tool", "tool_name": "read_file", "tool_input": {}},
+            {"role": "assistant", "content": "reading it"},
+        ]
+    )
+    b = make_transcript(
+        [
+            {"role": "user", "content": "go"},
+            {"role": "tool", "tool_name": "grep", "tool_input": {}},
+            {"role": "tool", "tool_name": "grep", "tool_input": {"p": "x"}},
+        ]
+    )
+
+    divergence = find_divergence(a.events, b.events, threshold=0.6)
+
+    assert divergence.index == 1
+    assert divergence.reason == "tool_name"
+    assert divergence.realigned is False
+    assert divergence.aligned_after == 0
+
+
+def test_divergence_dict_carries_alignment_fields(
+    make_transcript: Callable[..., Transcript],
+) -> None:
+    a = make_transcript([{"role": "assistant", "content": "same"}])
+    b = make_transcript([{"role": "assistant", "content": "same"}])
+
+    payload = find_divergence(a.events, b.events, threshold=0.6).to_dict()
+
+    assert payload["identical"] is True
+    assert payload["index_b"] is None
+    assert payload["realigned"] is False
+    assert payload["aligned_after"] == 0

@@ -59,6 +59,9 @@ def test_json_output_is_machine_readable(comparison: ComparisonReport) -> None:
         "excerpt_a": '{"path": "src/shop/discount.py"}',
         "excerpt_b": '{"path": "src/shop", "pattern": "rate"}',
         "compared_events": 4,
+        "index_b": 3,
+        "realigned": True,
+        "aligned_after": 3,
     }
     assert payload["unsupported_claim_count"] == 1
 
